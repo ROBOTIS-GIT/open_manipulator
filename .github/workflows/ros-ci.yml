@@ -19,7 +19,6 @@ jobs:
         ros_distribution:
           # - humble
           - jazzy
-          - kilted
           - lyrical
         include:
           # ROS 2 Humble Hawksbill
@@ -29,10 +28,6 @@ jobs:
           # ROS 2 Jazzy Jalisco
           - docker_image: ubuntu:noble
             ros_distribution: jazzy
-            ros_version: 2
-          # ROS 2 Kilted
-          - docker_image: ubuntu:noble
-            ros_distribution: kilted
             ros_version: 2
           # ROS 2 Lyrical
           - docker_image: ubuntu:resolute
