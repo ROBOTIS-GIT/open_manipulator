@@ -1,4 +1,4 @@
-// Copyright 2026 OpenMANIPULATOR contributors
+// Copyright 2026 ROBOTIS CO., LTD.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef CONTACT_RESPONSIVE_CONTROLLER__CONTACT_RESPONSIVE_CONTROLLER_HPP_
+#define CONTACT_RESPONSIVE_CONTROLLER__CONTACT_RESPONSIVE_CONTROLLER_HPP_
 #include <memory>
 #include "contact_responsive_controller/contact_law.hpp"
 #include "friction_compensation_controller/friction_compensation_controller.hpp"
@@ -62,3 +63,5 @@ private:
   KDL::JntSpaceInertiaMatrix inertia_{6};
 };
 }  // namespace omy_contact
+
+#endif  // CONTACT_RESPONSIVE_CONTROLLER__CONTACT_RESPONSIVE_CONTROLLER_HPP_

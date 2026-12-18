@@ -1,4 +1,4 @@
-// Copyright 2026 ROBOTIS
+// Copyright 2026 ROBOTIS CO., LTD.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef FRICTION_COMPENSATION_CONTROLLER__FRICTION_TABLE_HPP_
+#define FRICTION_COMPENSATION_CONTROLLER__FRICTION_TABLE_HPP_
 
 #include <algorithm>
 #include <cmath>
@@ -160,3 +161,5 @@ private:
 };
 
 }  // namespace friction_compensation_controller
+
+#endif  // FRICTION_COMPENSATION_CONTROLLER__FRICTION_TABLE_HPP_

@@ -1,4 +1,4 @@
-// Copyright 2026 OpenMANIPULATOR contributors
+// Copyright 2026 ROBOTIS CO., LTD.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef JOINT_IMPEDANCE_CONTROLLER__JOINT_IMPEDANCE_CONTROLLER_HPP_
+#define JOINT_IMPEDANCE_CONTROLLER__JOINT_IMPEDANCE_CONTROLLER_HPP_
 #include <memory>
 #include "friction_compensation_controller/friction_compensation_controller.hpp"
 #include "joint_impedance_controller/impedance_law.hpp"
@@ -56,3 +57,5 @@ private:
   uint64_t updates_{0};
 };
 }  // namespace omy_joint_impedance
+
+#endif  // JOINT_IMPEDANCE_CONTROLLER__JOINT_IMPEDANCE_CONTROLLER_HPP_

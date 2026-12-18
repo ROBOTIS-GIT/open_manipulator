@@ -72,9 +72,11 @@ target_link_libraries(friction_compensation_controller PUBLIC
 
 # Causes the visibility macros to use dllexport rather than dllimport,
 # which is appropriate when building the dll but not consuming it.
-target_compile_definitions(friction_compensation_controller PRIVATE "friction_compensation_controller_BUILDING_DLL" "_USE_MATH_DEFINES")
+target_compile_definitions(friction_compensation_controller PRIVATE
+  "friction_compensation_controller_BUILDING_DLL"
+  "_USE_MATH_DEFINES"
+)
 pluginlib_export_plugin_description_file(controller_interface friction_compensation_plugin.xml)
-
 
 ################################################################################
 # Install
@@ -107,8 +109,13 @@ install(PROGRAMS scripts/friction_runtime
   DESTINATION lib/${PROJECT_NAME})
 add_subdirectory(vendor)
 pluginlib_export_plugin_description_file(hardware_interface vendor/friction_dynamixel_hardware_plugin.xml)
+
+################################################################################
+# Tests
+################################################################################
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(friction_release tests)
 endif()
+
 ament_package()

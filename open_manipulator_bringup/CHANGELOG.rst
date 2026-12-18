@@ -2,6 +2,10 @@
 Changelog for package open_manipulator_bringup
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Start the OMY leader after successful follower initialization and stop both through one launch service.
+
 5.1.4 (2026-10-19)
 ------------------
 * None

@@ -1,4 +1,4 @@
-// Copyright 2026 OpenMANIPULATOR contributors
+// Copyright 2026 ROBOTIS CO., LTD.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef TASK_SPACE_IMPEDANCE_CONTROLLER__TASK_LAW_HPP_
+#define TASK_SPACE_IMPEDANCE_CONTROLLER__TASK_LAW_HPP_
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 #include <cmath>
@@ -81,3 +82,5 @@ inline bool evaluate(
   return result.wrench.allFinite() && result.torque.allFinite();
 }
 }  // namespace omy_task
+
+#endif  // TASK_SPACE_IMPEDANCE_CONTROLLER__TASK_LAW_HPP_

@@ -81,6 +81,11 @@ jobs:
             open_manipulator_moveit_config
             open_manipulator_playground
             open_manipulator_teleop
+            open_manipulator_cartesian_contact_controller
+            open_manipulator_contact_responsive_controller
+            open_manipulator_friction_diagnostic
+            open_manipulator_joint_impedance_controller
+            open_manipulator_task_space_impedance_controller
             om_gravity_compensation_controller
             om_joint_trajectory_command_broadcaster
             om_spring_actuator_controller

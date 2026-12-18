@@ -1,4 +1,4 @@
-// Copyright 2026 OpenMANIPULATOR contributors
+// Copyright 2026 ROBOTIS CO., LTD.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef CARTESIAN_CONTACT_CONTROLLER__CARTESIAN_LAW_HPP_
+#define CARTESIAN_CONTACT_CONTROLLER__CARTESIAN_LAW_HPP_
 #include <Eigen/Core>
 #include <Eigen/Geometry>
 #include <memory>
@@ -86,3 +87,5 @@ private:
   bool active_{false};
 };
 }  // namespace omy_cartesian
+
+#endif  // CARTESIAN_CONTACT_CONTROLLER__CARTESIAN_LAW_HPP_

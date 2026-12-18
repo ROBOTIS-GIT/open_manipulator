@@ -1,4 +1,4 @@
-// Copyright 2026 OpenMANIPULATOR contributors
+// Copyright 2026 ROBOTIS CO., LTD.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef TASK_SPACE_IMPEDANCE_CONTROLLER__TASK_SPACE_IMPEDANCE_CONTROLLER_HPP_
+#define TASK_SPACE_IMPEDANCE_CONTROLLER__TASK_SPACE_IMPEDANCE_CONTROLLER_HPP_
 #include <memory>
 #include <string>
 #include "task_space_impedance_controller/task_law.hpp"
@@ -81,3 +82,5 @@ private:
   state_publisher_;
 };
 }  // namespace omy_task
+
+#endif  // TASK_SPACE_IMPEDANCE_CONTROLLER__TASK_SPACE_IMPEDANCE_CONTROLLER_HPP_

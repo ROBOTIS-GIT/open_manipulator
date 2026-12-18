@@ -1,4 +1,4 @@
-// Copyright 2026 OpenMANIPULATOR contributors
+// Copyright 2026 ROBOTIS CO., LTD.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef FRICTION_COMPENSATION_CONTROLLER__EFFORT_REFERENCE_HPP_
+#define FRICTION_COMPENSATION_CONTROLLER__EFFORT_REFERENCE_HPP_
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -62,3 +63,5 @@ private:
   uint64_t consumed_{0};
 };
 }  // namespace friction_compensation_controller
+
+#endif  // FRICTION_COMPENSATION_CONTROLLER__EFFORT_REFERENCE_HPP_

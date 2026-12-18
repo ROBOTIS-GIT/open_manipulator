@@ -7,7 +7,7 @@
     OpenMANIPULATOR meta ROS 2 package.
   </description>
   <maintainer email="pyo@robotis.com">Pyo</maintainer>
-  <license file="LICENSE">Apache-2.0</license>
+  <license>Apache 2.0</license>
   <url type="website">http://wiki.ros.org/open_manipulator</url>
   <url type="repository">https://github.com/ROBOTIS-GIT/open_manipulator</url>
   <url type="bugtracker">https://github.com/ROBOTIS-GIT/open_manipulator/issues</url>
