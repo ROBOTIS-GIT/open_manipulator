@@ -1,33 +1,21 @@
-"""Direct effort-input gravity/friction bringup. No mock, replay or refitting."""
-from pathlib import Path
-import yaml
-from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction, RegisterEventHandler, EmitEvent
-from launch.event_handlers import OnProcessExit
-from launch.events import Shutdown
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.substitutions import FindPackageShare
+# Copyright 2026 OpenMANIPULATOR contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
 
+"""OMY freedrive with per-unit gravity and friction compensation."""
 
-def setup(context):
-    from open_manipulator_friction_diagnostic.artifact import calibration_path, load_runtime_calibration
-    from open_manipulator_friction_diagnostic.integration import description
-    from open_manipulator_friction_diagnostic.launch_support import boolean, controller_document, runtime_action, runtime_directory
-    value = lambda name: LaunchConfiguration(name).perform(context)
-    artifact = Path(value('calibration_file')).expanduser() if value('calibration_file') else calibration_path()
-    mock = boolean(value('use_mock_hardware'))
-    data = load_runtime_calibration(artifact, hardware=not mock)
-    settings = yaml.safe_load(Path(value('controllers')).expanduser().read_text())
-    parameters = controller_document('current', data, settings, hardware=not mock)
-    runtime = runtime_action('current', description('current', mock=mock), parameters, runtime_directory(), mock=mock)
-    return [RegisterEventHandler(OnProcessExit(target_action=runtime,
-                on_exit=[EmitEvent(event=Shutdown(reason='Motor runtime stopped'))])), runtime]
+from open_manipulator_friction_diagnostic.follower_launch import follower_launch
 
 
 def generate_launch_description():
-    return LaunchDescription([
-        DeclareLaunchArgument('calibration_file', default_value=''),
-        DeclareLaunchArgument('use_mock_hardware', default_value='false'),
-        DeclareLaunchArgument('controllers', default_value=PathJoinSubstitution([
-            FindPackageShare('open_manipulator_friction_diagnostic'), 'config', 'controllers.yaml'])),
-        OpaqueFunction(function=setup)])
+    return follower_launch()

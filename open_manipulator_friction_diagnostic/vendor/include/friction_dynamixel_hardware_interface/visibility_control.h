@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+// Modified for OMY friction control. See vendor/source_manifest.json.
 
 /* This header must be included by all rclcpp headers which declare symbols
  * which are defined in the rclcpp library. When not building the rclcpp
@@ -38,7 +39,8 @@
 #else
 #define FRICTION_DYNAMIXEL_HARDWARE_INTERFACE_PUBLIC FRICTION_DYNAMIXEL_HARDWARE_INTERFACE_IMPORT
 #endif
-#define FRICTION_DYNAMIXEL_HARDWARE_INTERFACE_PUBLIC_TYPE FRICTION_DYNAMIXEL_HARDWARE_INTERFACE_PUBLIC
+#define FRICTION_DYNAMIXEL_HARDWARE_INTERFACE_PUBLIC_TYPE \
+  FRICTION_DYNAMIXEL_HARDWARE_INTERFACE_PUBLIC
 #define FRICTION_DYNAMIXEL_HARDWARE_INTERFACE_LOCAL
 #else
 #define FRICTION_DYNAMIXEL_HARDWARE_INTERFACE_EXPORT __attribute__((visibility("default")))

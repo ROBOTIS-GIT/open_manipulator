@@ -7,7 +7,7 @@
     OpenMANIPULATOR meta ROS 2 package.
   </description>
   <maintainer email="pyo@robotis.com">Pyo</maintainer>
-  <license>Apache 2.0</license>
+  <license file="LICENSE">Apache-2.0</license>
   <url type="website">http://wiki.ros.org/open_manipulator</url>
   <url type="repository">https://github.com/ROBOTIS-GIT/open_manipulator</url>
   <url type="bugtracker">https://github.com/ROBOTIS-GIT/open_manipulator/issues</url>
@@ -30,6 +30,11 @@
   <exec_depend>om_gravity_compensation_controller</exec_depend>
   <exec_depend>om_joint_trajectory_command_broadcaster</exec_depend>
   <exec_depend>om_spring_actuator_controller</exec_depend>
+  <exec_depend>open_manipulator_friction_diagnostic</exec_depend>
+  <exec_depend>open_manipulator_joint_impedance_controller</exec_depend>
+  <exec_depend>open_manipulator_task_space_impedance_controller</exec_depend>
+  <exec_depend>open_manipulator_contact_responsive_controller</exec_depend>
+  <exec_depend>open_manipulator_cartesian_contact_controller</exec_depend>
   <export>
     <build_type>ament_cmake</build_type>
   </export>

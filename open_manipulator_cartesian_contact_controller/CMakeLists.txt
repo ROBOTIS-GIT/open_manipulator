@@ -27,8 +27,9 @@ target_link_libraries(cartesian_contact_controller PUBLIC cartesian_law
 pluginlib_export_plugin_description_file(controller_interface cartesian_contact_plugin.xml)
 install(TARGETS cartesian_law cartesian_contact_controller LIBRARY DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME}
+  FILES_MATCHING PATTERN "*.launch.py" PATTERN "*.yaml" PATTERN "__pycache__" EXCLUDE)
 install(PROGRAMS scripts/l100_cartesian_leader.py DESTINATION lib/${PROJECT_NAME})
 install(FILES scripts/cartesian_leader_math.py DESTINATION lib/${PROJECT_NAME})
-install(FILES README.md DESTINATION share/${PROJECT_NAME})
+install(FILES LICENSE DESTINATION share/${PROJECT_NAME})
 ament_package()

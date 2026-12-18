@@ -4,7 +4,7 @@
   <version>0.1.0</version>
   <description>Separate C-NRIC-inspired QP torque controller for OMY.</description>
   <maintainer email="pyo@robotis.com">ROBOTIS</maintainer>
-  <license>Apache-2.0</license>
+  <license file="LICENSE">Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>open_manipulator_friction_diagnostic</depend>
   <depend>controller_interface</depend><depend>pluginlib</depend>

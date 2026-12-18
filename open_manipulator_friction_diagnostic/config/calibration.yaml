@@ -1,10 +1,46 @@
-{
-  "schema": "omy_portable_calibration_recipe_v1",
-  "collection_config": "collection.yaml",
-  "conditions": "conditions.yaml",
-  "fitting": "fitting.yaml",
-  "joints": "all",
-  "max_collection_minutes": 180,
-  "collect_dither": false,
-  "validate": false
-}
+# OMY-F3M with its standard tips. No added mass, contact, or current-mode probe.
+# Each row is [joint (1..6), centre in rad, [speed rad/s, useful travel rad]...].
+# The reverse pass covers a shorter interval. Its measurements stand alone.
+sample_period_s: 0.02
+ramp_s: 0.84
+dwell_s: 1.0
+transfer_velocity_rad_s: 0.12
+reposition_velocity_rad_s: 0.60
+max_velocity_rad_s: 2.0
+max_acceleration_rad_s2: 3.0
+settling_guard:
+  window_s: 0.2
+  cancel_margin_s: 0.15
+  position_span_rad: 0.0003
+  slope_rad_s: 0.0015
+expected_current_units_nm_per_count:
+  ym080_230_a099: 0.07692307692
+  ym070_210_a099: 0.04
+# Nominal sensor timing. An optional per-arm device.yaml can override these fields.
+sensor_timing_verified: false
+sensor_settling_s: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+current_measurement_delay_s: [0, 0, 0, 0, 0, 0]
+current_filter_time_constant_s: [0, 0, 0, 0, 0, 0]
+
+fit:
+  - [1, &origin [0, 0, 0, 0, 0, 0], [0.012, 0.022], [0.04, 0.13], [0.10, 0.022], [0.30, 0.022], [2.0, 0.022]]
+  - [2, *origin, [0.04, 0.13], [0.10, 0.13], [0.30, 0.13], [0.10, 2.80], [0.30, 2.40], [0.60, 0.13], [1.20, 0.13]]
+  - [3, *origin, [0.004, 0.030], [0.04, 0.13], [0.10, 2.80], [0.30, 0.13], [0.60, 0.13], [2.0, 0.13]]
+  - [4, *origin, [0.004, 0.022], [0.04, 0.13], [0.10, 0.022], [0.30, 0.022], [2.0, 0.022]]
+  - [6, *origin, [0.012, 0.022], [0.04, 0.13], [0.10, 0.022], [0.30, 0.022], [2.0, 0.022]]
+  - [5, [0, 0, 0, 0.16, 0, 0], [0.012, 0.022], [0.04, 0.13], [0.10, 0.022], [0.30, 0.022], [1.5, 0.022]]
+  - [2, [0, 0.872664626, 0, 0, 0, 0], [0.04, 0.22]]
+  - [3, [0, -0.4, -0.6, 1.0, 0, 0], [0.004, 0.030], [0.04, 0.13], [0.30, 0.13]]
+  - [4, [0.249, -1.389, -0.3297, -0.27225, 1.5576, -0.2252], [0.04, 0.13]]
+  - [2, [0, 0, 0.40, -0.80, 0, 0], [0.60, 1.80]]
+  - [3, [0, 0.4, 0.6, -1.0, 0, 0], [0.004, 0.030], [0.04, 0.13], [0.30, 0.13]]
+  - [4, [0, -0.8, 1.9, 0, 1.5708, 0], [0.04, 0.13]]
+
+# Separate configurations, no model selection or refitting here.
+validation:
+  - [1, &folded [0, -1.05, 1.9, -0.85, 1.5708, 0], [0.04, 0.13], [0.30, 0.13]]
+  - [4, *folded, [0.04, 0.13], [0.30, 0.13]]
+  - [6, [0, -0.25, 0, -1.5707963267948966, 1.5707963267948966, 0], [0.04, 0.13], [0.30, 0.13]]
+  - [2, [0, 0, 0.3, -0.6, 0, 0], [0.04, 0.13], [0.30, 0.13]]
+  - [3, &bent [0, -0.25, 0, 0, 0, 0], [0.04, 0.13], [0.30, 0.13]]
+  - [5, *bent, [0.04, 0.13], [0.30, 0.13]]

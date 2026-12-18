@@ -26,6 +26,7 @@ target_link_libraries(contact_responsive_controller PUBLIC contact_law
 pluginlib_export_plugin_description_file(controller_interface contact_responsive_plugin.xml)
 install(TARGETS contact_law contact_responsive_controller LIBRARY DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
-install(FILES README.md DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME}
+  FILES_MATCHING PATTERN "*.launch.py" PATTERN "*.yaml" PATTERN "__pycache__" EXCLUDE)
+install(FILES LICENSE DESTINATION share/${PROJECT_NAME})
 ament_package()

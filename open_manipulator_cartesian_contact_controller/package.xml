@@ -4,16 +4,17 @@
   <version>0.1.0</version>
   <description>Cartesian virtual-body contact-responsive QP and L100 pose teleoperation.</description>
   <maintainer email="pyo@robotis.com">ROBOTIS</maintainer>
-  <license>Apache-2.0</license>
+  <license file="LICENSE">Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>open_manipulator_friction_diagnostic</depend>
+  <exec_depend>open_manipulator_joint_impedance_controller</exec_depend>
+  <exec_depend>open_manipulator_bringup</exec_depend>
   <depend>controller_interface</depend><depend>pluginlib</depend>
   <depend>rclcpp</depend><depend>rclcpp_lifecycle</depend>
   <depend>rcl_interfaces</depend><depend>geometry_msgs</depend>
   <depend>realtime_tools</depend><depend>std_msgs</depend><depend>std_srvs</depend>
   <depend>control_msgs</depend><depend>eigen</depend>
   <depend>osqp_vendor</depend>
-  <exec_depend>open_manipulator_joint_impedance_controller</exec_depend>
   <exec_depend>rclpy</exec_depend><exec_depend>python3-numpy</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>
   <depend>liborocos-kdl-dev</depend><depend>kdl_parser</depend>

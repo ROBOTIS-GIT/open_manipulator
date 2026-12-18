@@ -1,6 +1,19 @@
-// Copyright 2026 ROBOTIS. Licensed under Apache-2.0.
-#ifndef GRAVITY_COMPENSATION_CONTROLLER__POSITION_VELOCITY_OBSERVER_HPP_
-#define GRAVITY_COMPENSATION_CONTROLLER__POSITION_VELOCITY_OBSERVER_HPP_
+// Copyright 2026 ROBOTIS
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef FRICTION_COMPENSATION_CONTROLLER__POSITION_VELOCITY_OBSERVER_HPP_
+#define FRICTION_COMPENSATION_CONTROLLER__POSITION_VELOCITY_OBSERVER_HPP_
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -17,69 +30,121 @@ public:
   static constexpr size_t joints = 6;
   static constexpr size_t capacity = 256;
   using Position = std::array<double, joints>;
-  enum class Status {Warming, Valid, InvalidInput, ClockReset, Gap, Capacity};
+  enum class Status
+  {
+    Warming,
+    Valid,
+    InvalidInput,
+    ClockReset,
+    Gap,
+    Capacity
+  };
   struct Result
   {
     bool valid = false;
     double age = std::numeric_limits<double>::quiet_NaN();
-    Position velocity{}, quantization_bound{};
+    Position velocity{}, recent_displacement{};
     Status status = Status::Warming;
-    Result()
-    {
-      velocity.fill(std::numeric_limits<double>::quiet_NaN());
-      quantization_bound.fill(std::numeric_limits<double>::quiet_NaN());
-    }
+    Result() {velocity.fill(std::numeric_limits<double>::quiet_NaN());}
   };
-  explicit PositionVelocityObserver(double window = .05, double maximum_gap = .05,
-    double position_step = .000011984224905356572)
-  : window_(window), gap_(maximum_gap), step_(position_step)
+  explicit PositionVelocityObserver(double window = .05, double maximum_gap = .05)
+  : window_(window), gap_(maximum_gap)
   {
-    if (!std::isfinite(window) || !std::isfinite(maximum_gap) ||
-      !std::isfinite(position_step) || window <= 0. || maximum_gap <= 0. || position_step < 0.)
+    if (!std::isfinite(window) || !std::isfinite(maximum_gap) || window <= 0. ||
+      maximum_gap <= 0.)
     {
       throw std::invalid_argument("Invalid position velocity observer settings");
     }
   }
-  void reset() {first_ = 0; size_ = 0;}
+  void reset()
+  {
+    first_ = 0;
+    size_ = 0;
+  }
   Result update(double stamp, const Position & q)
   {
     Result out;
     bool finite = std::isfinite(stamp);
-    for (double x : q) {finite = finite && std::isfinite(x);}
-    if (!finite) {reset(); out.status = Status::InvalidInput; return out;}
-    if (size_ && stamp <= at(size_-1).t) {
-      reset(); out.status = Status::ClockReset; return out;
+    for (double x : q) {
+      finite = finite && std::isfinite(x);
     }
-    if (size_ && stamp-at(size_-1).t > gap_) {reset(); out.status = Status::Gap;}
-    // Keep a sample bracketing the left edge, matching the Python observer.
-    while (size_ > 1 && at(1).t <= stamp-window_) {pop();}
-    if (size_ == capacity) {reset(); out.status = Status::Capacity; return out;}
-    samples_[(first_+size_)%capacity] = {stamp,q}; ++size_;
-    if (size_ < 5 || stamp-at(0).t < .9*window_) {return out;}
+    if (!finite) {
+      reset();
+      out.status = Status::InvalidInput;
+      return out;
+    }
+    if (size_ && stamp <= at(size_ - 1).t) {
+      reset();
+      out.status = Status::ClockReset;
+      return out;
+    }
+    if (size_ && stamp - at(size_ - 1).t > gap_) {
+      reset();
+      out.status = Status::Gap;
+    }
+    // Seconds converted from ROS nanoseconds may round either way at an exact
+    // sample boundary. Avoid alternating between five and six ticks of travel
+    // at 400 Hz. This tolerance only applies to selecting history samples.
+    constexpr double clock_resolution = 1e-6;
+    while (size_ > 1 && stamp - at(1).t >= window_ - clock_resolution) {
+      pop();
+    }
+    if (size_ == capacity) {
+      reset();
+      out.status = Status::Capacity;
+      return out;
+    }
+    samples_[(first_ + size_) % capacity] = {stamp, q};
+    ++size_;
+    if (size_ < 5 || stamp - at(0).t < .9 * window_) {
+      return out;
+    }
     double mean = 0.;
-    for (size_t i = 0; i < size_; ++i) {mean += at(i).t-stamp;}
-    mean /= size_;
-    double denominator = 0., absolute = 0.; Position numerator{};
     for (size_t i = 0; i < size_; ++i) {
-      const double x = at(i).t-stamp-mean;
-      denominator += x*x; absolute += std::abs(x);
-      for (size_t j = 0; j < joints; ++j) {numerator[j] += x*(at(i).q[j]-q[j]);}
+      mean += at(i).t - stamp;
     }
-    if (denominator <= 1e-14) {return out;}
+    mean /= size_;
+    double denominator = 0.;
+    Position numerator{};
+    size_t recent = 0;
+    for (size_t i = 0; i < size_; ++i) {
+      const double x = at(i).t - stamp - mean;
+      denominator += x * x;
+      if (stamp - at(i).t >= .0125 - clock_resolution) {
+        recent = i;
+      }
+      for (size_t j = 0; j < joints; ++j) {
+        numerator[j] += x * (at(i).q[j] - q[j]);
+      }
+    }
+    if (denominator <= 1e-14) {
+      return out;
+    }
     for (size_t j = 0; j < joints; ++j) {
-      out.velocity[j] = numerator[j]/denominator;
-      out.quantization_bound[j] = absolute/denominator*step_;
+      out.velocity[j] = numerator[j] / denominator;
+      out.recent_displacement[j] = q[j] - at(recent).q[j];
     }
-    out.valid = true; out.status = Status::Valid; out.age = -mean;
+    out.valid = true;
+    out.status = Status::Valid;
+    out.age = -mean;
     return out;
   }
+
 private:
-  struct Sample {double t = 0.; Position q{};};
+  struct Sample
+  {
+    double t = 0.;
+    Position q{};
+  };
   std::array<Sample, capacity> samples_{};
-  double window_, gap_, step_;
+  double window_, gap_;
   size_t first_ = 0, size_ = 0;
-  const Sample & at(size_t i) const {return samples_[(first_+i)%capacity];}
-  void pop() {first_ = (first_+1)%capacity; --size_;}
+  const Sample & at(size_t i) const {return samples_[(first_ + i) % capacity];}
+  void pop()
+  {
+    first_ = (first_ + 1) % capacity;
+    --size_;
+  }
 };
 }  // namespace friction_compensation_controller
-#endif
+#endif  // FRICTION_COMPENSATION_CONTROLLER__POSITION_VELOCITY_OBSERVER_HPP_

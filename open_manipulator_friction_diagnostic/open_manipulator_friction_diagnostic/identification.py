@@ -1,218 +1,182 @@
-"""Fresh profile-based identification; old coefficients never enter a new fit.
+# Copyright 2026 OpenMANIPULATOR contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
 
-The standard selection remains available on every axis. The configured loaded
-joint group shares one load-table/angular recipe. Missing measurements remain
-missing; neither old coefficients nor support are copied.
-"""
-from copy import deepcopy
-from pathlib import Path
-import time
-from itertools import product
+"""Fit one bounded interpolator per direction. Only steady scans enter the fit."""
+
+from collections import Counter
 
 import numpy as np
-import yaml
 
-from .automatic_calibration import checked_cycles, content_hash, immutable_cycle_hashes
-from .integration import original_gravity
-from .kinetic_bank import compose
-from .kinetic_review import review
-from .kinetic_runtime import model_parameters, parameters
-from .kinetic_selection import select, selection_folds
-from .kinetic_support import measured_support
+from .protocol import JOINTS
+
+# Fixed spatial harmonics of the 99:1 transmission. No per-unit frequency search.
+ORDERS = (1, 2, 4, 20)
 
 
-def _positive_measurements(cycles, minimum):
-    checked_cycles(cycles)
-    for c in cycles:
-        for direction in ('positive', 'negative'):
-            values = np.asarray(c[direction + '_resistance_proxy_nm'], dtype=float)
-            if not np.isfinite(values).all() or float(np.mean(values)) <= minimum:
-                raise ValueError('No positive measured directional resistance; effort cannot identify this physical model')
+def _angular(angle, speed, *, binned=False):
+    q = np.atleast_1d(angle)
+    frequencies = 99.0 * np.array(ORDERS)
+    phase = np.outer(q, frequencies)
+    # Fade out the highest order earlier to avoid a high-frequency drive command.
+    gain = np.full(len(ORDERS), np.clip((0.3 - abs(speed)) / 0.2, 0.0, 1.0))
+    gain[-1] = np.clip((0.07 - abs(speed)) / 0.03, 0.0, 1.0)
+    if binned:
+        # The measured response is an interval mean. Integrate the regressors
+        # over the same interval rather than fitting aliased bin-centre values.
+        width = (q[-1] - q[0]) / (len(q) - 1)
+        gain *= np.sinc(frequencies * width / (2 * np.pi))
+    return np.stack((np.cos(phase) * gain, np.sin(phase) * gain), axis=2).reshape(len(q), -1)
 
 
-def _settings(fitting):
-    if fitting is None:
-        fitting = Path(__file__).resolve().parents[1] / 'config/fitting.yaml'
-        if not fitting.is_file():
-            from ament_index_python.packages import get_package_share_directory
-            fitting = Path(get_package_share_directory('open_manipulator_friction_diagnostic')) / 'config/fitting.yaml'
-    result = yaml.safe_load(Path(fitting).read_text()) if isinstance(fitting, (str, Path)) else deepcopy(fitting)
-    for key in ('kinetic_fraction', 'transition_distance_rad', 'transition_stiffness_nm_rad',
-                'transition_decay_per_s', 'minimum_positive_resistance_nm'):
-        result[key] = float(result[key])
-        if not np.isfinite(result[key]) or result[key] < 0:
-            raise ValueError('Invalid fitting setting: ' + key)
+def _weights(values, knots):
+    """Linear interpolation with constant endpoints, including a one-column table."""
+    return np.stack([np.interp(values, knots, row) for row in np.eye(len(knots))], axis=-1)
+
+
+def _coordinates(joint, rows):
+    # Use signed *static* arm gravity as a posture coordinate only where
+    # the scans span appreciable torque. The other axes have a speed curve.
+    if joint not in (1, 2, 3):
+        return [0.0]
+    scale = max(np.max(np.abs(row['gravity_nm'])) for row in rows)
+    if not np.isfinite(scale) or scale < 1.0:
+        raise ValueError(f'J{joint + 1} insufficient gravity coverage')
+    # J2 has both fine central scans and long excursions. J3 spans the
+    # load range in a single scan. The wrist has only three distinct loads.
+    if joint == 1:
+        grid = [-1.0, -0.8, -0.5, -0.2, -0.08, 0.0, 0.08, 0.2, 0.5, 0.8, 1.0]
+    else:
+        grid = np.linspace(-1.0, 1.0, 7 if joint == 2 else 3)
+    return (np.array(grid) * scale).tolist()
+
+
+def _direction(rows, speeds, gravity):
+    nv, ng = len(speeds), len(gravity)
+    design, values = [], []
+    for row in rows:
+        speed = abs(row['speed_rad_s'])
+        y = np.asarray(row['resistance_nm'])
+        # One vote per scan, independent of duration, timing and encoder density.
+        matrix = np.zeros((len(y), nv, ng))
+        matrix[:, speeds.index(speed), :] = _weights(row['gravity_nm'], gravity)
+        x = np.column_stack(
+            (matrix.reshape(len(y), -1), _angular(row['angle_rad'], speed, binned=True))
+        )
+        design.append(x / np.sqrt(len(y)))
+        values.append(y / np.sqrt(len(y)))
+
+    # Smooth neighbouring table slopes, particularly where only a few
+    # speeds traverse the full range of gravity. Regularize the Fourier terms.
+    nr = 2 * len(ORDERS)
+    basis = np.eye(nv * ng + nr)
+    design.append(np.sqrt(0.1) * basis[-nr:])
+    if ng > 1:
+        table = basis[:-nr].reshape(nv, ng, -1)
+        change = np.diff(table, axis=1)
+        slopes = change / (np.diff(gravity)[None, :, None] / gravity[-1])
+        mixed = np.diff(change, axis=0).reshape(-1, len(basis))
+        curve = np.diff(slopes, axis=1).reshape(-1, len(basis))
+        design.extend([np.sqrt(0.15 if ng == 3 else 0.01) * mixed, np.sqrt(0.001) / 3 * curve])
+    a = np.vstack(design)
+    b = np.concatenate(values)
+    solution, _, rank, _ = np.linalg.lstsq(a, np.pad(b, (0, len(a) - len(b))), rcond=None)
+    if rank != a.shape[1] or not np.isfinite(solution).all():
+        raise ValueError('Friction table is underdetermined')
+    return {
+        'table_nm': np.maximum(solution[:-nr], 0.0).tolist(),
+        'ripple_nm': solution[-nr:].tolist(),
+    }
+
+
+def fit_axis(joint, rows):
+    if not rows or any(row['role'] != 'fit' or row['joint'] != joint for row in rows):
+        raise ValueError('Fit one joint using only its designated calibration scans')
+    speeds = sorted({abs(row['speed_rad_s']) for row in rows})
+    if len(speeds) < 2 or speeds[0] <= 0:
+        raise ValueError('Insufficient speed coverage')
+    gravity = _coordinates(joint, rows)
+    result = {'speeds_rad_s': speeds, 'gravity_nm': gravity}
+    for name, sign in (('positive', 1), ('negative', -1)):
+        subset = [r for r in rows if r['speed_rad_s'] * sign > 0]
+        if {abs(r['speed_rad_s']) for r in subset} != set(speeds):
+            raise ValueError(f'J{joint + 1} incomplete {name} speed coverage')
+        result[name] = _direction(subset, speeds, gravity)
     return result
 
 
-def select_fresh(cycles, joint, settings):
-    """Compare observable fresh macro laws and shared angular templates.
-
-    A shared angular template needs a resolved full period in each training
-    fold, rather than pretending to identify independent harmonics at every
-    sparse speed/load combination. Its invariance assumption stays in the model.
-    """
-    from . import shared_periodic_friction as shared
-    fraction = settings['kinetic_fraction']
-    max_folds = settings['development_cv_folds']
-    base = select(cycles, joint, (), fraction, max_folds=max_folds)
-    candidates = [base]
-    rejections = []
-    groups, coverage = selection_folds(cycles, joint, max_folds)
-    families = [('velocity', None)] if base['family'] == 'velocity' else []
-    for family, width in families:
-        for angular, smoothing, objective in product(settings['periodic_candidates'],
-                settings['macro_smoothing_candidates'], settings['fit_objectives']):
-            recipe = dict(angular, macro_family=family, macro_smoothing=smoothing,
-                          load_width_nm=width, objective=objective)
-            try:
-                model = shared.fit(cycles, joint, recipe)
-                training = review(model, cycles, fraction)
-                folds = []
-                for ids in groups:
-                    train = [c for c in cycles if c['cycle_id'] not in ids]
-                    held = [c for c in cycles if c['cycle_id'] in ids]
-                    candidate = shared.fit(train, joint, recipe)
-                    folds.append(dict(training_cycle_ids=[c['cycle_id'] for c in train], held_cycle_ids=ids,
-                                      **review(candidate, held, fraction)))
-                model.update(training_review=training,
-                    posture_review=dict(means_passed=all(f['means_passed'] for f in folds),
-                        passed=all(f['spatial_passed'] for f in folds), checks=sum(len(f['rows']) for f in folds)),
-                    selection=dict(method='fresh_shared_template_configuration_cv', folds=folds,
-                        score=float(np.sqrt(np.mean([f['score']**2 for f in folds]))), fresh_validation=False),
-                    kinetic_protocol='common_kinetic_v2', measurement_support=measured_support(cycles, joint),
-                    missing=['fresh_validation', 'kinetic_release_coverage'])
-                candidates.append(model)
-            except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-                rejections.append(dict(recipe=recipe, reason=str(exc)))
-    if base['family'] != 'velocity':
-        gravity = np.concatenate([c['signed_gravity_ros_nm'] for c in cycles])
-        # Dense near zero and coarser at large loads. These are interpolation
-        # coordinates, never an expansion of measured gravity support.
-        knots = .5 * np.sinh(np.linspace(np.arcsinh(min(gravity)/.5),
-                                         np.arcsinh(max(gravity)/.5), 16))
-        knots[0], knots[-1] = min(gravity), max(gravity)
-        for frequency in sorted({a['frequency'] for a in settings['periodic_candidates']}):
-            recipes = [dict(a, macro_family='shared_smooth_load', macro_smoothing=smoothing,
-                            load_width_nm=width, objective=objective)
-                       for a in settings['periodic_candidates'] if a['frequency'] == frequency
-                       for width in settings['shared_template_load_widths_nm']
-                       for smoothing in settings['macro_smoothing_candidates']
-                       for objective in settings['fit_objectives']]
-            try:
-                model = shared.select(cycles, joint, recipes, knots.tolist(),
-                    settings['shared_projection_error_nm'], fraction, max_folds=max_folds)
-                model['selection']['score'] = float(np.sqrt(np.mean([
-                    f['score']**2 for f in model['selection']['folds']])))
-                candidates.append(model)
-            except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-                rejections.append(dict(method='independent_direction_shared_template',
-                    frequency=frequency, reason=str(exc)))
-    training_ok = [m for m in candidates if m['training_review']['means_passed']]
-    held_ok = [m for m in training_ok if m['posture_review']['means_passed']]
-    eligible = held_ok or training_ok or candidates
-    best = min(m['selection']['score'] for m in eligible)
-    # Base macro laws win an effectively tied comparison. The template must
-    # improve held-configuration local prediction to justify its extra terms.
-    chosen = next(m for m in eligible if m['selection']['score'] <= best + .01)
-    chosen['fresh_selection'] = dict(method='fresh_macro_and_shared_angular_configuration_cv',
-        previous_coefficients_used=False, previous_support_used=False,
-        shared_template_rejections=rejections,
-        candidates=[dict(family=m['family'], fit_method=m.get('fit_method'),
-            score=m['selection']['score'], training_means_passed=m['training_review']['means_passed'],
-            training_spatial_passed=m['training_review']['spatial_passed']) for m in candidates])
-    chosen['fit_source'] = 'fresh_measurements_only'
-    chosen['measurement_support'] = measured_support(cycles, joint)
-    chosen['configuration_cv_coverage'] = coverage
-    if not coverage['all_configurations_assessed'] and 'incomplete_configuration_cv' not in chosen['missing']:
-        chosen['missing'].append('incomplete_configuration_cv')
-    return chosen
+def predict(model, angle, speed, gravity, *, binned=False):
+    """Unscaled resistance magnitude at steady speed, matching the C++ lookup."""
+    v, g = model['speeds_rad_s'], model['gravity_nm']
+    direction = model['positive' if speed > 0 else 'negative']
+    table = np.asarray(direction['table_nm']).reshape(len(v), len(g))
+    mean = _weights(gravity, g) @ (_weights(abs(speed), v) @ table)
+    ripple = _angular(angle, speed, binned=binned) @ direction['ripple_nm']
+    return mean + np.clip(ripple, -0.25 * mean, 0.25 * mean)
 
 
-def identify(cycles, identity, baseline, *, source='hardware', previous=None, fitting=None, validate=False, joints=None, progress=None):
-    """Return an artifact fit only from this collection, for every requested axis.
+def _review(model, row, ratio):
+    y = np.asarray(row['resistance_nm'])
+    p = predict(model, row['angle_rad'], row['speed_rad_s'], row['gravity_nm'], binned=True)
+    residual = y - ratio * p
+    rms_before = float(np.sqrt(np.mean(y * y)))
+    rms_after = float(np.sqrt(np.mean(residual**2)))
+    excess = float(np.mean(np.maximum(-residual, 0.0)))
+    # Screen for net assistance and excess work, independently for each sign.
+    # This is a steady-state proxy check, not a closed-loop stability test.
+    passed = (
+        np.mean(y) > 0 and rms_after <= 0.75 * rms_before and excess <= 0.08 + 0.1 * np.mean(y)
+    )
+    return {
+        'speed_rad_s': row['speed_rad_s'],
+        'uncompensated_rms_nm': rms_before,
+        'compensated_rms_nm': rms_after,
+        'mean_excess_nm': excess,
+        'mean_resistance_nm': float(np.mean(y)),
+        'passed': bool(passed),
+    }
 
-    ``previous`` is accepted only for a comparison hash. No prior numeric value,
-    basis, identity, controller setting or measurement support enters fitting.
-    Reserved validation groups never participate in fitting.
-    """
-    fit_started = time.monotonic()
-    if source not in ('hardware', 'gazebo'):
-        raise ValueError('Calibration source must be hardware or gazebo')
-    if set(identity) != {'robot_unit', 'robot_fingerprint', 'baseline_sha256'} or not all(identity.values()):
-        raise ValueError('Robot and baseline identity required')
-    held = [c for c in cycles if c['group'].startswith('validation_')]
-    development = [c for c in cycles if not c['group'].startswith('validation_')]
-    if validate and not held:
-        raise ValueError('Validation requested without reserved measured configurations')
-    settings = _settings(fitting)
-    from .joint_selection import parse_joints
-    selected = parse_joints('all' if joints is None else joints)
-    original = original_gravity(baseline) if isinstance(baseline, (str, Path)) else deepcopy(baseline)
-    models, failures, updated = {}, {}, []
-    for index, joint in enumerate(selected, 1):
-        name = f'joint{joint}'
-        if progress:
-            progress('FITTING_JOINT', joint=joint, index=index, total=len(selected))
-        local = deepcopy([c for c in development if c['joint'] == joint - 1])
-        try:
-            _positive_measurements(local, settings['minimum_positive_resistance_nm'])
-            with immutable_cycle_hashes(local):
-                loaded = settings.get('loaded_joints', {})
-                if joint in loaded.get('joints', []):
-                    if loaded['method'] != 'load_table_periodic_v1':
-                        raise ValueError('Unknown loaded-joint identification method')
-                    from .loaded_joint_identification import select as select_loaded
-                    model = select_loaded(local, joint - 1, loaded['recipe'],
-                        settings['kinetic_fraction'], settings['development_cv_folds'])
-                else:
-                    model = select_fresh(local, joint - 1, settings)
-            model['identity'] = deepcopy(identity)
-            models[name] = model
-            if not model['training_review']['means_passed']:
-                failures[name] = 'Fresh mean resistance is not explained by an observable candidate; collect additional conditions'
-            else:
-                updated.append(joint)
-        except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-            failures[name] = str(exc)
-        if progress:
-            progress('JOINT_FIT_FINISHED', joint=joint, index=index, total=len(selected),
-                     passed=name not in failures, failure=failures.get(name))
-    validation = dict(requested=bool(validate), performed=False, passed=None,
-                      scope='Reserved measured configuration prediction only')
-    if validate:
-        if progress:
-            progress('VALIDATING', joints=selected)
-        checks = {}
-        for name, model in models.items():
-            local = [c for c in held if c['joint'] + 1 == model['joint']]
-            if not local:
-                failures[name] = 'Missing reserved measurements for this joint'
-                continue
-            checks[name] = review(model, local, settings['kinetic_fraction'])
-        validation.update(performed=bool(checks), per_joint=checks,
-            passed=len(checks) == len(selected) and all(r['means_passed'] and r['spatial_passed'] for r in checks.values()),
-            candidate_frozen_before_collection=False, automatic_release_test_performed=False)
-    usable = len(updated) == len(selected) and not failures
-    if validate:
-        usable = usable and validation['passed']
-    controller = {}
-    if usable:
-        independent = []
-        for model in models.values():
-            design = dict(model_parameters(model, model['joint']),
-                transition_stiffness=settings['transition_stiffness_nm_rad'],
-                transition_decay=settings['transition_decay_per_s'],
-                common_transition_distance=settings['transition_distance_rad'])
-            independent.append(parameters(model, design, original, settings['kinetic_fraction']))
-        controller = compose(independent)
-    return dict(schema='omy_friction_calibration_v1', source=source, robot_unit=identity['robot_unit'],
-        identity=deepcopy(identity), joint_names=list(original['joints']), models=models,
-        controller_parameters=controller, usable=bool(usable), failures=failures,
-        selected_joints=selected, reidentified_joints=updated, retained_joints=[], new_identification_complete=len(updated) == len(selected),
-        fit_source='fresh_measurements_only', fitting_duration_s=time.monotonic()-fit_started, prior_comparison_sha256=content_hash(previous) if previous else None,
-        validation=validation, dither=dict(collected=False, independent=True),
-        training_spatial_checks_passed=bool(models) and all(m['training_review']['spatial_passed'] for m in models.values()),
-        hardware_qualified=False, automatic_deployment_allowed=False,
-        hardware_replacement_allowed=source == 'hardware' and bool(usable),
-        gravity_or_current_conversion_changed=False)
+
+def identify(rows, config, ratios):
+    """Use reserved postures only to accept or reject the fitted tables."""
+    expected = Counter(
+        (role, index, scan, axis - 1, sign * speed)
+        for role in ('fit', 'validation')
+        for index, (axis, _, *scans) in enumerate(config[role])
+        for scan, (speed, _) in enumerate(scans)
+        for sign in (1, -1)
+    )
+    measured = Counter(
+        (r['role'], r['group'], r['scan'], r['joint'], r['speed_rad_s']) for r in rows
+    )
+    if measured != expected:
+        raise ValueError('Missing, repeated or unexpected scan')
+    for row in rows:
+        arrays = np.array([row[k] for k in ('angle_rad', 'gravity_nm', 'resistance_nm')])
+        if (
+            arrays.shape != (3, 96)
+            or not np.isfinite(arrays).all()
+            or np.any(np.diff(arrays[0]) <= 0)
+            or np.mean(arrays[2]) <= 0
+        ):
+            raise ValueError('Invalid scan data')
+    models, validation = {}, {}
+    for joint, name in enumerate(JOINTS):
+        local = [r for r in rows if r['joint'] == joint]
+        model = fit_axis(joint, [r for r in local if r['role'] == 'fit'])
+        models[name] = model
+        validation[name] = [
+            _review(model, r, ratios[joint]) for r in local if r['role'] == 'validation'
+        ]
+    passed = all(checks and all(r['passed'] for r in checks) for checks in validation.values())
+    return models, {'passed': passed, 'per_joint': validation, 'compensation_ratios': ratios}

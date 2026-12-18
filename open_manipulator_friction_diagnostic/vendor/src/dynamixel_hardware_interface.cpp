@@ -11,22 +11,22 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+// Modified for OMY friction control. See vendor/source_manifest.json.
 //
 // Authors: Hye-Jong KIM, Sungho Woo, Woojin Wie
 
-#include "friction_dynamixel_hardware_interface/friction_dynamixel_hardware_interface.hpp"
-
 #include <chrono>
 #include <cmath>
-#include <limits>
-#include <memory>
-#include <vector>
-#include <string>
-#include <map>
-#include <unordered_map>
 #include <iomanip>
+#include <limits>
+#include <map>
+#include <memory>
 #include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
+#include "friction_dynamixel_hardware_interface/friction_dynamixel_hardware_interface.hpp"
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include "rclcpp/rclcpp.hpp"
 
@@ -145,9 +145,6 @@ hardware_interface::CallbackReturn DynamixelHardware::on_init(
     new Dynamixel(
       (ament_index_cpp::get_package_share_directory("dynamixel_hardware_interface") +
       dxl_model_folder).c_str()));
-  dxl_comm_->SetGroupedSyncWrite(
-    info_.hardware_parameters.count("use_grouped_sync_write") &&
-    info_.hardware_parameters.at("use_grouped_sync_write") == "true");
 
   RCLCPP_INFO_STREAM(logger_, "$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$");
   RCLCPP_INFO_STREAM(logger_, "$$$$$ Init Dxl Comm Port");
@@ -673,7 +670,7 @@ hardware_interface::return_type DynamixelHardware::read(
   }
   const auto read_done = std::chrono::steady_clock::now();
   const auto ms = [](auto a, auto b) {
-      return std::chrono::duration<double, std::milli>(b-a).count();
+      return std::chrono::duration<double, std::milli>(b - a).count();
     };
   if (ms(read_start, read_done) > 20.) {
     RCLCPP_WARN(logger_, "Read latency %s: bus=%.3f items=%.3f publish=%.3f callbacks=%.3f ms",

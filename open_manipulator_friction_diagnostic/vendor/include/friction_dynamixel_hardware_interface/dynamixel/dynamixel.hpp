@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+// Modified for OMY friction control. See vendor/source_manifest.json.
 //
 // Authors: Hye-Jong KIM, Sungho Woo, Woojin Wie
 
@@ -233,10 +234,6 @@ private:
 
   // bulk write
   dynamixel::GroupBulkWrite * group_bulk_write_ = nullptr;
-  // Opt-in diagnostic transport: one SyncWrite per address/length group.
-  bool use_grouped_sync_write_ = false;
-  std::map<std::pair<uint16_t, uint16_t>, std::unique_ptr<dynamixel::GroupSyncWrite>>
-    grouped_sync_writes_;
   // direct inform for bulk write
   std::map<uint8_t /*id*/, IndirectInfo> direct_info_write_;
 
@@ -261,9 +258,6 @@ public:
     uint8_t comm_id, uint8_t id, std::vector<std::string> item_names,
     std::vector<std::shared_ptr<double>> data_vec_ptr);
   DxlError SetMultiDxlWrite();
-  void SetGroupedSyncWrite(bool enabled) {use_grouped_sync_write_ = enabled;}
-  DxlError SetupGroupedSyncWrite();
-  DxlError SetDxlValueToGroupedSyncWrite();
 
   // Read Item (sync or bulk)
   DxlError ReadMultiDxlData(double period_ms);

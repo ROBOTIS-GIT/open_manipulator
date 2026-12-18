@@ -1,3 +1,17 @@
+// Copyright 2026 OpenMANIPULATOR contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 #pragma once
 #include <Eigen/Core>
 #include <Eigen/Geometry>
@@ -36,23 +50,33 @@ inline bool valid_gains(const Gains & gains)
 }
 // All vectors are expressed in the chain root frame, at the tip origin.
 // Jacobian rows: linear xyz, angular xyz. No inverse Jacobian is required.
-inline bool evaluate(const Gains & gains, const Pose & actual, const Pose & target,
+inline bool evaluate(
+  const Gains & gains, const Pose & actual, const Pose & target,
   const Matrix6 & jacobian, const Vector6 & velocity, Result & result)
 {
   result = Result{};
   if (!valid_gains(gains) || !valid_pose(actual) || !valid_pose(target) ||
-    !jacobian.allFinite() || !velocity.allFinite()) {return false;}
-  Eigen::Quaterniond rotation = target.orientation.normalized() *
-    actual.orientation.normalized().conjugate();
+    !jacobian.allFinite() || !velocity.allFinite())
+  {
+    return false;
+  }
+  Eigen::Quaterniond rotation =
+    target.orientation.normalized() * actual.orientation.normalized().conjugate();
   rotation.normalize();
-  if (rotation.w() < 0.) {rotation.coeffs() *= -1.;}
+  if (rotation.w() < 0.) {
+    rotation.coeffs() *= -1.;
+  }
   const double sine_half = rotation.vec().norm();
   result.error.head<3>() = target.position - actual.position;
   if (sine_half > 1e-12) {
-    result.error.tail<3>() = rotation.vec() * (2. * std::atan2(sine_half, rotation.w()) / sine_half);
-  } else {result.error.tail<3>() = 2. * rotation.vec();}
+    result.error.tail<3>() =
+      rotation.vec() * (2. * std::atan2(sine_half, rotation.w()) / sine_half);
+  } else {
+    result.error.tail<3>() = 2. * rotation.vec();
+  }
   result.twist = jacobian * velocity;
-  result.wrench = gains.stiffness.cwiseProduct(result.error) - gains.damping.cwiseProduct(result.twist);
+  result.wrench =
+    gains.stiffness.cwiseProduct(result.error) - gains.damping.cwiseProduct(result.twist);
   result.torque = jacobian.transpose() * result.wrench;
   return result.wrench.allFinite() && result.torque.allFinite();
 }

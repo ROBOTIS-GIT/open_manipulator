@@ -1,5 +1,4 @@
-# J1 ... J6. Ratios do not modify the identified coefficients.
+# Freedrive and calibration validation, J1 ... J6. Impedance and contact use 1.0.
 friction_compensation_controller:
   ros__parameters:
     compensation_ratios: [0.80, 0.80, 0.80, 0.95, 0.95, 0.95]
-    dithering_enabled: [true, true, true, true, true, true]

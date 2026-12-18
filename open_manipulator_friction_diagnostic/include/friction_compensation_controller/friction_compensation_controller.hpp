@@ -12,33 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/* This header must be included by all rclcpp headers which declare symbols
- * which are defined in the rclcpp library. When not building the rclcpp
- * library, i.e. when using the headers in other package's code, the contents
- * of this header change the visibility of certain symbols which the rclcpp
- * library cannot have, but the consuming code must have inorder to link.
- */
+// Modified for the OMY-F3M six-axis friction and effort controller.
+#ifndef FRICTION_COMPENSATION_CONTROLLER__FRICTION_COMPENSATION_CONTROLLER_HPP_
+#define FRICTION_COMPENSATION_CONTROLLER__FRICTION_COMPENSATION_CONTROLLER_HPP_
 
-#ifndef GRAVITY_COMPENSATION_CONTROLLER__GRAVITY_COMPENSATION_CONTROLLER_HPP_
-#define GRAVITY_COMPENSATION_CONTROLLER__GRAVITY_COMPENSATION_CONTROLLER_HPP_
-
+#include <array>
 #include <atomic>
-#include "friction_compensation_controller/effort_reference.hpp"
-#include "friction_compensation_controller/calibrated_friction.hpp"
-#include "friction_compensation_controller/position_velocity_observer.hpp"
-#include "friction_compensation_controller/stateful_friction.hpp"
-#include "friction_compensation_controller/friction_reset_interlock.hpp"
-#include <optional>
-#include "std_srvs/srv/set_bool.hpp"
-#include "std_srvs/srv/trigger.hpp"
-#include "control_msgs/msg/dynamic_joint_state.hpp"
 #include <memory>
 #include <string>
 #include <vector>
-#include <map>
 
+#include "friction_compensation_controller/effort_reference.hpp"
+#include "friction_compensation_controller/friction_table.hpp"
+#include "friction_compensation_controller/position_velocity_observer.hpp"
+#include "friction_compensation_controller/friction_reset_interlock.hpp"
+#include "std_srvs/srv/set_bool.hpp"
+#include "std_srvs/srv/trigger.hpp"
+#include "control_msgs/msg/dynamic_joint_state.hpp"
 #include "friction_compensation_controller/visibility_control.h"
-
 #include "std_msgs/msg/bool.hpp"
 #include "controller_interface/controller_interface.hpp"
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
@@ -46,7 +37,6 @@
 #include "rclcpp_lifecycle/state.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/float64_multi_array.hpp"
-
 #include <kdl_parser/kdl_parser.hpp>
 #include <kdl/frames.hpp>
 #include <kdl/jntarray.hpp>
@@ -55,7 +45,6 @@
 #include <open_manipulator_friction_diagnostic/friction_compensation_controller_parameters.hpp>
 #include <realtime_tools/realtime_buffer.hpp>
 #include <realtime_tools/realtime_publisher.hpp>
-
 
 namespace friction_compensation_controller
 {
@@ -73,7 +62,8 @@ public:
 
   GRAVITY_COMPENSATION_CONTROLLER_PUBLIC
   controller_interface::return_type update(
-    const rclcpp::Time & time, const rclcpp::Duration & period) override;
+    const rclcpp::Time & time,
+    const rclcpp::Duration & period) override;
 
   GRAVITY_COMPENSATION_CONTROLLER_PUBLIC
   controller_interface::CallbackReturn on_init() override;
@@ -103,11 +93,8 @@ public:
     const rclcpp_lifecycle::State & previous_state) override;
 
 protected:
-  // Optional output policy for derived controllers. The original plugin always
-  // retains both compensations and its existing parameter/launch behavior.
   virtual bool gravity_compensation_enabled() const {return true;}
   virtual bool friction_compensation_enabled() const {return true;}
-  std::string formatVector(const std::vector<double> & vec);
 
   // Parameters
   std::shared_ptr<ParamListener> param_listener_;
@@ -115,8 +102,9 @@ protected:
 
   // KDL
   KDL::Tree tree_;
-  KDL::JntArray q_ddot_;
-  KDL::WrenchMap f_ext_;
+  std::unique_ptr<KDL::TreeIdSolver_RNE> solver_;
+  KDL::JntArray q_, q_dot_, q_ddot_, torques_, stationary_, gravity_;
+  std::array<unsigned int, 6> axis_{};
 
   realtime_tools::RealtimeBuffer<EffortReference> external_effort_buffer_;
   std::atomic<uint64_t> external_effort_sequence_{0};
@@ -126,15 +114,17 @@ protected:
   std::atomic<bool> automatic_enable_pending_{false};
   rclcpp::Subscription<std_msgs::msg::Float64MultiArray>::SharedPtr effort_subscription_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr effort_gate_service_;
-  std::unique_ptr<realtime_tools::RealtimePublisher<sensor_msgs::msg::JointState>> command_state_publisher_;
+  std::unique_ptr<realtime_tools::RealtimePublisher<sensor_msgs::msg::JointState>>
+  command_state_publisher_;
   std::vector<double> actual_commands_;
+  // RT-owned terms for the command produced by the last successful update.
+  std::array<double, 6> task_command_nm_{}, baseline_command_nm_{}, friction_command_nm_{};
   double command_publish_elapsed_{0.};
 
   // State
-  bool dither_switch_;
-  std::vector<CalibratedFriction> calibrated_friction_;
-  std::vector<std::optional<StatefulFriction>> stateful_friction_;
-  std::vector<FrictionDiagnostics> friction_details_;
+  std::array<FrictionTable, 6> tables_;
+  std::array<MotionAssistance, 6> assistance_;
+  std::array<double, 6> magnitudes_{};
   std::atomic<bool> friction_enabled_{false};
   std::atomic<bool> friction_fault_{false};
   std::atomic<unsigned int> friction_fault_reason_{0};
@@ -149,26 +139,16 @@ protected:
   std::atomic<bool> controller_active_{false};
   std::unique_ptr<realtime_tools::RealtimePublisher<control_msgs::msg::DynamicJointState>>
   friction_diagnostics_publisher_;
-  std::vector<FrictionWindow> friction_windows_;
-  std::vector<double> friction_baseline_, friction_command_, friction_raw_velocity_;
   double friction_publish_elapsed_ = 0.;
   bool first_update_ = true;
-  // State-derived velocity is used by the new stateful path. The original KDL
-  // baseline and retired calibrated branch retain their original input units.
   PositionVelocityObserver position_velocity_observer_;
-  PositionVelocityObserver::Result position_velocity_observation_;
 
   // Interfaces
   std::vector<std::string> state_interface_types_ = {
     hardware_interface::HW_IF_POSITION,
     hardware_interface::HW_IF_VELOCITY,
   };
-  std::vector<std::string> command_interface_types_ = {
-    hardware_interface::HW_IF_EFFORT
-  };
-
-  // Storing command joint names for interfaces
-  std::vector<std::string> command_joint_names_;
+  std::vector<std::string> command_interface_types_ = {hardware_interface::HW_IF_EFFORT};
 
   // The interfaces are defined as the types in 'allowed_interface_types_' member.
   // For convenience, for each type the interfaces are ordered so that i-th position
@@ -185,16 +165,13 @@ protected:
   std::vector<double> joint_positions_;
   std::vector<double> joint_velocities_;
   std::vector<double> previous_velocities_;
-  std::vector<double> tmp_positions_;
 
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr follower_joint_state_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr collision_flag_sub_;
   realtime_tools::RealtimeBuffer<bool> collision_flag_buffer_;
-  bool joint_index_initialized_ = false;
-  std::vector<int> joint_name_to_index_;
-  realtime_tools::RealtimeBuffer<std::vector<double>> follower_joint_positions_buffer_;
+  realtime_tools::RealtimeBuffer<std::array<double, 6>> follower_joint_positions_buffer_;
   std::atomic<bool> has_follower_data_{false};
 };
 }  // namespace friction_compensation_controller
 
-#endif  // GRAVITY_COMPENSATION_CONTROLLER__GRAVITY_COMPENSATION_CONTROLLER_HPP_
+#endif  // FRICTION_COMPENSATION_CONTROLLER__FRICTION_COMPENSATION_CONTROLLER_HPP_

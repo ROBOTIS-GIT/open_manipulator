@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+// Modified for OMY friction control. See vendor/source_manifest.json.
 //
 // Authors: Hye-Jong KIM, Sungho Woo, Woojin Wie
 
@@ -23,7 +24,6 @@
 #include <functional>
 #include <thread>
 #include <chrono>
-#include <cmath>
 
 namespace friction_dynamixel_hardware_interface
 {
@@ -47,7 +47,6 @@ Dynamixel::Dynamixel(const char * path)
 
 Dynamixel::~Dynamixel()
 {
-  grouped_sync_writes_.clear();
   fprintf(stderr, "Dynamixel destructor start\n");
   if (group_sync_read_) {
     delete group_sync_read_;
@@ -395,7 +394,6 @@ DxlError Dynamixel::Reboot(uint8_t id)
 
 void Dynamixel::RWDataReset()
 {
-  grouped_sync_writes_.clear();
   read_data_list_.clear();
   write_data_list_.clear();
 }
@@ -613,9 +611,7 @@ DxlError Dynamixel::SetMultiDxlWrite()
   if (write_type_ == SYNC) {
     return SetSyncWriteItemAndHandler();
   } else {
-    const auto result = SetBulkWriteItemAndHandler();
-    if (result != DxlError::OK || !use_grouped_sync_write_) {return result;}
-    return SetupGroupedSyncWrite();
+    return SetBulkWriteItemAndHandler();
   }
 }
 
@@ -810,7 +806,7 @@ DxlError Dynamixel::WriteItemBuf()
             "[comm_id:%03d][ID:%03d] Cannot write \"Torque Off\" command! Cannot write a Item.\n",
             it_write_item.comm_id, it_write_item.id);
           result = DxlError::ITEM_WRITE_FAIL;
-        continue;
+          continue;
         }
         torque_state_[{it_write_item.comm_id, it_write_item.id}] = TORQUE_OFF;
       }
@@ -1068,7 +1064,6 @@ DxlError Dynamixel::WriteMultiDxlData()
   if (write_type_ == SYNC) {
     return SetDxlValueToSyncWrite();
   } else {
-    if (use_grouped_sync_write_) {return SetDxlValueToGroupedSyncWrite();}
     return SetDxlValueToBulkWrite();
   }
 }
@@ -2272,92 +2267,6 @@ DxlError Dynamixel::SetBulkWriteHandler(std::vector<uint8_t> id_arr)
       IN_ADDR, indirect_info_write_[it_id].size);
   }
 
-  return DxlError::OK;
-}
-
-DxlError Dynamixel::SetupGroupedSyncWrite()
-{
-  grouped_sync_writes_.clear();
-  for (const auto & item : write_data_list_) {
-    const auto & table = direct_info_write_.count(item.comm_id) ?
-      direct_info_write_ : indirect_info_write_;
-    const auto found = table.find(item.comm_id);
-    if (found == table.end() || found->second.size == 0) {
-      grouped_sync_writes_.clear();
-      return DxlError::SET_BULK_WRITE_FAIL;
-    }
-    const auto key = std::make_pair(
-      static_cast<uint16_t>(found->second.indirect_data_addr),
-      static_cast<uint16_t>(found->second.size));
-    if (!grouped_sync_writes_.count(key)) {
-      grouped_sync_writes_.emplace(key, std::unique_ptr<dynamixel::GroupSyncWrite>(
-          new dynamixel::GroupSyncWrite(port_handler_, packet_handler_, key.first, key.second)));
-    }
-  }
-  fprintf(stderr, "Grouped SyncWrite enabled: %zu address/length groups\n",
-    grouped_sync_writes_.size());
-  return DxlError::OK;
-}
-
-DxlError Dynamixel::SetDxlValueToGroupedSyncWrite()
-{
-  const auto clear = [this]() {
-      for (auto & group : grouped_sync_writes_) {group.second->clearParam();}
-    };
-  clear();
-  // Construct every group's payload before transmitting any group. Preserve
-  // the existing per-item units/signs and indirect mapping; only framing changes.
-  for (const auto & item : write_data_list_) {
-    const auto & table = direct_info_write_.count(item.comm_id) ?
-      direct_info_write_ : indirect_info_write_;
-    const auto found = table.find(item.comm_id);
-    if (found == table.end()) {clear(); return DxlError::BULK_WRITE_FAIL;}
-    const auto & info = found->second;
-    const auto key = std::make_pair(static_cast<uint16_t>(info.indirect_data_addr),
-        static_cast<uint16_t>(info.size));
-    const auto group = grouped_sync_writes_.find(key);
-    if (group == grouped_sync_writes_.end() || info.cnt != item.item_data_ptr_vec.size() ||
-      info.cnt != item.id_arr.size() || info.cnt != info.item_name.size() ||
-      info.cnt != info.item_size.size())
-    {clear(); return DxlError::BULK_WRITE_FAIL;}
-    std::vector<uint8_t> data(info.size, 0);
-    size_t offset = 0;
-    for (size_t i = 0; i < info.cnt; ++i) {
-      const auto size = info.item_size.at(i);
-      if (!item.item_data_ptr_vec.at(i) || (size != 1 && size != 2 && size != 4) ||
-        offset + size > data.size() || offset > 255)
-      {clear(); return DxlError::BULK_WRITE_FAIL;}
-      const double value = *item.item_data_ptr_vec.at(i);
-      if (!std::isfinite(value)) {clear(); return DxlError::BULK_WRITE_FAIL;}
-      const auto id = item.id_arr.at(i);
-      const auto & name = info.item_name.at(i);
-      double unit;
-      bool signed_value;
-      uint32_t raw;
-      if (dxl_info_.GetDxlUnitValue(item.comm_id, id, name, unit) &&
-        dxl_info_.GetDxlSignType(item.comm_id, id, name, signed_value))
-      {
-        raw = ConvertUnitValueToRawValue(item.comm_id, id, name, value, size, signed_value);
-      } else if (name == "Goal Position") {
-        raw = static_cast<uint32_t>(dxl_info_.ConvertRadianToValue(item.comm_id, id, value));
-      } else {
-        raw = static_cast<uint32_t>(value);
-      }
-      WriteValueToBuffer(data.data(), static_cast<uint8_t>(offset), raw, size);
-      offset += size;
-    }
-    if (offset != data.size() || !group->second->addParam(item.comm_id, data.data())) {
-      clear(); return DxlError::BULK_WRITE_FAIL;
-    }
-  }
-  for (auto & group : grouped_sync_writes_) {
-    const int result = group.second->txPacket();
-    if (result != COMM_SUCCESS) {
-      fprintf(stderr, "Grouped SyncWrite failed: %s\n", packet_handler_->getTxRxResult(result));
-      clear(); return DxlError::BULK_WRITE_FAIL;
-    }
-  }
-  clear();
   return DxlError::OK;
 }
 

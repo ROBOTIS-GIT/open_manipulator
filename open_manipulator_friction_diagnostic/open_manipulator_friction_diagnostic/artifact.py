@@ -1,184 +1,177 @@
-"""Read the portable runtime artifact. No fitting, replay or historical lookup."""
-from copy import deepcopy
+# Copyright 2026 OpenMANIPULATOR contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Load a complete, arm-specific six-axis sliding-friction model."""
+
+import json
 import math
 import os
 from pathlib import Path
-import tempfile
+
 import yaml
 
-JOINTS = [f'joint{i}' for i in range(1, 7)]
-SCHEMA = 'omy_friction_calibration_v1'
+from .device_identity import data_directory, require_unit
+from .identification import ORDERS
+from .integration import baseline_path, original_gravity
+from .protocol import JOINTS, sha
+
+SCHEMA = 'omy_sliding_friction_v2'
+UNLOADED_PROTOCOL = 'omy_f3m_unloaded_v2'
+CALIBRATE = 'ros2 launch open_manipulator omy_calibrate.launch.py'
 
 
 def resource_path(relative):
     from ament_index_python.packages import get_package_share_directory
+
     return Path(get_package_share_directory('open_manipulator_friction_diagnostic')) / relative
 
 
 def calibration_path():
-    """Resolve per-unit storage, importing matching legacy data once if present."""
-    from .device_identity import data_directory, require_unit
     override = os.environ.get('OM_FRICTION_CALIBRATION_FILE')
-    if override:
-        return Path(override).expanduser().resolve()
-    destination = data_directory() / 'current.yaml'
-    if not destination.exists():
-        legacy = resource_path('calibration/current.yaml').resolve()
-        if legacy.is_file():
-            data = load_calibration(legacy, allow_partial=True)
-            # A copied source tree must never seed another OMY's calibration.
-            try:
-                require_unit(data)
-            except ValueError:
-                return destination
-            import_calibration(legacy, destination)
-            print(f'Migrated same-unit calibration to {destination}; legacy file retained', flush=True)
-    return destination
+    return (
+        Path(override).expanduser().absolute()
+        if override
+        else data_directory() / 'current.yaml'
+    )
 
 
-def import_calibration(source, destination=None):
-    """Copy matching-unit legacy data atomically without replacing existing data."""
-    from .device_identity import data_directory, require_unit
-    source = Path(source).expanduser().resolve()
-    data = load_calibration(source, allow_partial=True)
-    require_unit(data)
-    destination = Path(destination).expanduser().resolve() if destination else data_directory() / 'current.yaml'
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix='.import-', dir=destination.parent)
-    try:
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(source.read_bytes())
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.link(temporary, destination)  # atomic no-clobber publication
-    finally:
-        os.unlink(temporary)
-    return destination
+def _vector(values, size, key):
+    if (
+        not isinstance(values, list)
+        or len(values) != size
+        or any(type(x) not in (int, float) or not math.isfinite(x) for x in values)
+    ):
+        raise ValueError(f'{key} requires {size} finite numbers')
+    return list(map(float, values))
 
 
-def load_runtime_calibration(path, *, hardware=True):
-    """Every controller launch uses the same device-binding check before bringup."""
-    from .device_identity import require_unit
-    path = Path(path).expanduser()
-    if not path.is_file():
-        raise ValueError(f'No calibration for this OMY at {path}. Run calibrate.launch.py first.')
-    data = load_calibration(path)
-    if hardware:
-        require_unit(data)
-        if data['source'] != 'hardware':
-            raise ValueError('A simulation calibration cannot be used on real hardware')
-    return data
+def compensation_ratios(settings):
+    user = settings['friction_compensation_controller']['ros__parameters']
+    if set(user) != {'compensation_ratios'}:
+        raise ValueError('Only compensation_ratios may be set in controllers.yaml')
+    values = _vector(user['compensation_ratios'], 6, 'compensation_ratios')
+    if min(values) < 0 or max(values) > 1:
+        raise ValueError('Use compensation ratios between zero and one')
+    return values
 
 
-def _finite(value):
-    if isinstance(value, dict):
-        for child in value.values():
-            _finite(child)
-    elif isinstance(value, (list, tuple)):
-        for child in value:
-            _finite(child)
-    elif isinstance(value, float) and not math.isfinite(value):
-        raise ValueError('Calibration contains a non-finite number')
-
-
-def validate_calibration(data, *, allow_partial=False):
-    if not isinstance(data, dict) or data.get('schema') != SCHEMA:
-        raise ValueError('Unsupported calibration schema')
-    if data.get('joint_names') != JOINTS or not data.get('robot_unit'):
-        raise ValueError('Calibration joint order or robot identity is missing')
-    if data.get('source') not in ('hardware', 'gazebo'):
-        raise ValueError('Unknown calibration source')
-    params = data.get('controller_parameters', {})
-    _finite(params)
-    if params.get('joints') != JOINTS or not params.get('stateful_bank_enabled'):
-        raise ValueError('A complete common controller bank is required')
-    mask = params.get('stateful_joint_mask', [])
-    if len(mask) != 6 or any(type(x) is not int or x not in (0, 1) for x in mask) or not any(mask):
-        raise ValueError('Invalid calibration joint mask')
-    if not allow_partial and mask != [1] * 6:
-        missing = [name for name, enabled in zip(JOINTS, mask) if not enabled]
-        raise ValueError('Incomplete calibration: all six joint models required; missing '+', '.join(missing))
-    for joint, enabled in zip(JOINTS, mask):
-        if not enabled:
-            continue
-        prefix = f'stateful_bank.{joint}.'
-        speeds = params.get(prefix + 'speeds', [])
-        if (len(speeds) < 2 or any(type(x) not in (int, float) or x <= 0 for x in speeds)
-                or any(a >= b for a, b in zip(speeds, speeds[1:]))):
-            raise ValueError(f'{joint}: invalid speed knots')
+def table_parameters(models):
+    """Allow only table data to become ROS parameters. Structure and units are fixed."""
+    if set(models) != set(JOINTS):
+        raise ValueError('Require exactly six joints in one calibration')
+    params = {}
+    for name in JOINTS:
+        model = models[name]
+        prefix = 'friction.' + name + '.'
+        n = 1
+        for key, minimum in (('speeds_rad_s', 2), ('gravity_nm', 1)):
+            values = _vector(model[key], len(model[key]), key)
+            if (
+                len(values) < minimum
+                or any(a >= b for a, b in zip(values, values[1:]))
+                or (key == 'speeds_rad_s' and values[0] <= 0)
+            ):
+                raise ValueError(f'{name} invalid {key}')
+            n *= len(values)
+            params[prefix + key] = values
         for direction in ('positive', 'negative'):
-            values = params.get(prefix + direction, [])
-            if not values or any(type(x) not in (int, float) for x in values):
-                raise ValueError(f'{joint}: invalid {direction} coefficients')
+            row = model[direction]
+            table = _vector(row['table_nm'], n, name)
+            if min(table) < 0:
+                raise ValueError(f'{name} expected nonnegative resistance magnitudes')
+            params[prefix + direction + '.table_nm'] = table
+            params[prefix + direction + '.ripple_nm'] = _vector(
+                row['ripple_nm'], 2 * len(ORDERS), name
+            )
+    return params
+
+
+def _mock_calibration():
+    """Zero assistance for a new installation's hardware-free interface check."""
+    row = {'table_nm': [0.0, 0.0], 'ripple_nm': [0.0] * (2 * len(ORDERS))}
+    model = {
+        'speeds_rad_s': [0.04, 0.3],
+        'gravity_nm': [0.0],
+        'positive': row,
+        'negative': row,
+    }
+    return {
+        'schema': SCHEMA,
+        'source': 'mock',
+        'robot_unit': 'MOCK',
+        'models': {j: model for j in JOINTS},
+    }
+
+
+def load_runtime_calibration(path=None, *, hardware=True):
+    if not path:
+        if not hardware and not os.environ.get('OM_FRICTION_CALIBRATION_FILE'):
+            print(
+                'Mock hardware only. Using zero friction tables for interface checks.',
+                flush=True,
+            )
+            return _mock_calibration()
+        path = calibration_path()
+    path = Path(path).expanduser().resolve()
+    if not path.is_file():
+        raise ValueError(f'No calibration at {path}. Run {CALIBRATE} first.')
+    data = yaml.safe_load(path.read_text())
+    if not isinstance(data, dict) or data.get('schema') != SCHEMA:
+        raise ValueError(f'Incompatible friction model. Run {CALIBRATE} on the unloaded arm.')
+    if data.get('source') == 'hardware':
+        require_unit(data)
+        receipt = json.loads((path.parent / 'unloaded.json').read_text())
+        if (
+            receipt.get('protocol') != UNLOADED_PROTOCOL
+            or type(receipt.get('payload_mass_kg')) not in (int, float)
+            or receipt['payload_mass_kg'] != 0.0
+            or receipt.get('all_off_confirmed') is not True
+            or receipt.get('sha256', {}).get('current.yaml') != sha(path)
+            or data.get('validation_passed') is not True
+            or data.get('identity', {}).get('baseline_sha256') != sha(baseline_path())
+            or data.get('units') != 'joint_equivalent_Nm'
+        ):
+            raise ValueError(
+                'Incomplete or inconsistent unloaded calibration or gravity configuration'
+            )
+    elif hardware or data.get('source') != 'mock':
+        raise ValueError('Real controllers require a completed hardware calibration')
+    table_parameters(data['models'])
     return data
 
 
-def load_calibration(path, *, allow_partial=False):
-    return validate_calibration(yaml.safe_load(Path(path).read_text()), allow_partial=allow_partial)
-
-
-def runtime_snapshot(data):
-    """Keep coefficients/support; detailed fit/CV rows remain in identification.json.
-
-    Model selection can contain tens of megabytes of candidate residuals. They
-    have no role in the control law or in loading an already calibrated robot.
-    """
-    def compact(value):
-        if isinstance(value, list):
-            return [compact(item) for item in value]
-        if not isinstance(value, dict):
-            return value
-        result = {}
-        for key, item in value.items():
-            if key in ('training_review', 'posture_review', 'selection') and isinstance(item, dict):
-                result[key] = {k: deepcopy(item[k]) for k in (
-                    'method', 'score', 'means_passed', 'spatial_passed', 'passed', 'fresh_validation')
-                    if k in item}
-            else:
-                result[key] = compact(item)
-        return result
-    result = deepcopy(data)
-    result['models'] = compact(data.get('models', {}))
-    result['audit_details'] = 'Full fit and validation residuals are saved in collection/identification.json'
-    return result
-
-
-def save_calibration(path, data, *, check_cancelled=None, allow_partial=False):
-    validate_calibration(data, allow_partial=allow_partial)
-    path = Path(path).expanduser().resolve()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix='.calibration-', suffix='.tmp', dir=path.parent)
-    try:
-        with os.fdopen(fd, 'w') as stream:
-            yaml.safe_dump(data, stream, sort_keys=False, allow_unicode=True)
-            stream.flush()
-            os.fsync(stream.fileno())
-        if check_cancelled is not None:
-            check_cancelled()
-        os.replace(name, path)
-        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(parent)
-        finally:
-            os.close(parent)
-    finally:
-        if os.path.exists(name):
-            os.unlink(name)
-
-
-def controller_parameters(data, ratios, dither_enabled, *, hardware=True):
-    validate_calibration(data)
-    if hardware and data['source'] != 'hardware':
-        raise ValueError('A simulation calibration cannot be used on real hardware')
-    if (len(ratios) != 6 or any(type(x) not in (float, int) or
-            not math.isfinite(x) or not 0 <= x <= 1 for x in ratios)):
-        raise ValueError('Specify six compensation ratios between zero and one')
-    if len(dither_enabled) != 6 or any(type(x) is not bool for x in dither_enabled):
-        raise ValueError('Specify six dithering switches')
-    params = deepcopy(data['controller_parameters'])
-    for i, joint in enumerate(JOINTS):
-        prefix = f'stateful_bank.{joint}.'
-        params[prefix + 'fraction'] = float(ratios[i])
-        if not dither_enabled[i]:
-            params[prefix + 'dither_amplitude'] = 0.
+def controller_parameters(data, ratios, *, hardware=True):
+    if hardware and data.get('source') != 'hardware':
+        raise ValueError('Cannot use mock coefficients on hardware')
+    baseline = original_gravity(baseline_path())
+    if (
+        baseline['joints'] != JOINTS
+        or baseline['command_interfaces'] != ['effort']
+        or baseline['state_interfaces'] != ['position', 'velocity']
+    ):
+        raise ValueError('Unexpected OMY-F3M effort interfaces')
+    params = {
+        key: baseline[key] for key in ('joints', 'command_interfaces', 'state_interfaces')
+    }
+    for key in (
+        'input_velocity_scaling_factors',
+        'input_acceleration_scaling_factors',
+        'torque_scaling_factors',
+    ):
+        params[key] = _vector(baseline.get(key, [1.0] * 6), 6, key)
+    params.update(table_parameters(data['models']))
+    for i, name in enumerate(JOINTS):
+        params[f'friction.{name}.fraction'] = float(ratios[i])
+    params['require_motor_ready'] = True
     return params

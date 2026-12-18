@@ -11,12 +11,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "(GNU|Clang)")
 endif()
 
 set(THIS_PACKAGE_INCLUDE_DEPENDS
-  angles
+  rcl_interfaces
   std_srvs
   sensor_msgs
   std_msgs
   control_msgs
-  control_toolbox
   controller_interface
   generate_parameter_library
   hardware_interface
@@ -24,7 +23,6 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   rclcpp
   rclcpp_lifecycle
   realtime_tools
-  tl_expected
   urdf
   kdl_parser
   orocos_kdl
@@ -48,7 +46,6 @@ generate_parameter_library(friction_compensation_controller_parameters
 
 add_library(friction_compensation_controller SHARED
   src/friction_compensation_controller.cpp
-  src/current_probe_controller.cpp
 )
 target_compile_features(friction_compensation_controller PUBLIC cxx_std_17)
 target_include_directories(friction_compensation_controller PUBLIC
@@ -66,7 +63,7 @@ target_link_libraries(friction_compensation_controller PUBLIC
   ${std_msgs_TARGETS}
   ${control_msgs_TARGETS}
   realtime_tools::realtime_tools
-  ${tl_expected_LIBRARIES}
+  ${rcl_interfaces_TARGETS}
   ${urdf_LIBRARIES}
   ${kdl_parser_TARGETS}
   ${orocos_kdl_TARGETS}
@@ -77,6 +74,7 @@ target_link_libraries(friction_compensation_controller PUBLIC
 # which is appropriate when building the dll but not consuming it.
 target_compile_definitions(friction_compensation_controller PRIVATE "friction_compensation_controller_BUILDING_DLL" "_USE_MATH_DEFINES")
 pluginlib_export_plugin_description_file(controller_interface friction_compensation_plugin.xml)
+
 
 ################################################################################
 # Install
@@ -100,17 +98,17 @@ install(TARGETS
 ament_export_targets(export_friction_compensation_controller HAS_LIBRARY_TARGET)
 ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
 ament_python_install_package(${PROJECT_NAME})
-install(FILES launch/calibrate.launch.py launch/bringup.launch.py launch/gazebo.launch.py
-  launch/joint_impedance.launch.py
+install(FILES launch/calibrate.launch.py launch/bringup.launch.py
   DESTINATION share/${PROJECT_NAME}/launch)
-install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
-# A robot's fitted coefficients are runtime data, never a default for other units.
-install(DIRECTORY calibration/geometry_cache DESTINATION share/${PROJECT_NAME}/calibration)
-install(DIRECTORY calibration/trajectories DESTINATION share/${PROJECT_NAME}/calibration)
-install(FILES README.md DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/friction_runtime scripts/calibration_collect scripts/calibration_video
-  scripts/joint_impedance scripts/friction_device
+install(FILES config/calibration.yaml config/controllers.yaml config/device.example.yaml
+  DESTINATION share/${PROJECT_NAME}/config)
+install(PROGRAMS scripts/friction_runtime
+  scripts/friction_device
   DESTINATION lib/${PROJECT_NAME})
 add_subdirectory(vendor)
-pluginlib_export_plugin_description_file(hardware_interface vendor/grouped_dynamixel_hardware_plugin.xml)
+pluginlib_export_plugin_description_file(hardware_interface vendor/friction_dynamixel_hardware_plugin.xml)
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(friction_release tests)
+endif()
 ament_package()

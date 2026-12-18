@@ -8,7 +8,7 @@ contact_responsive_controller:
     inner.stiffness: [400.0, 400.0, 400.0, 400.0, 400.0, 400.0]
     inner.damping: [25.0, 25.0, 25.0, 25.0, 25.0, 25.0]
     # Contact-response bounds, NOT limits on total actuator torque.
-    # Existing gravity/friction/dither compensation is added separately.
+    # Existing gravity and friction compensation is added separately.
     contact.task_limit_nm: [3.0, 3.0, 3.0, 1.5, 1.5, 1.5]
     contact.correction_limit_nm: [6.0, 15.0, 15.0, 3.0, 3.0, 3.0]
     contact.motion_limit_nm: [8.0, 18.0, 18.0, 4.0, 4.0, 4.0]
