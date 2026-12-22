@@ -1,0 +1,8 @@
+l100_impedance_leader:
+  ros__parameters:
+    # Topic names can be changed for a namespaced/remote follower.
+    leader_topic: /leader/joint_trajectory
+    # Six leader arm joint names in follower joint1..joint6 order. Gripper excluded.
+    joint_names: [joint1, joint2, joint3, joint4, joint5, joint6]
+    publish_rate_hz: 100.0
+    state_timeout_s: 0.3

@@ -1,0 +1,6 @@
+friction_compensation_controller:
+  ros__parameters:
+    # J1 to J6 for calibration validation, impedance and contact control.
+    compensation_ratios: [0.95, 0.95, 0.95, 0.95, 0.95, 0.95]
+    # Shared by all F3M torque controllers, including Freedrive.
+    dither_enabled: true

@@ -1,0 +1,38 @@
+<class_libraries>
+  <library path="joint_impedance_controller">
+    <class name="open_manipulator_impedance_controller/JointImpedanceController"
+           type="omy_joint_impedance::JointImpedanceController"
+           base_class_type="controller_interface::ControllerInterface">
+      <description>
+        Activation-pose joint impedance plus the original OMY gravity/friction compensation in one update.
+      </description>
+    </class>
+  </library>
+  <library path="joint_contact_controller">
+    <class name="open_manipulator_impedance_controller/JointContactController"
+           type="omy_contact::JointContactController"
+           base_class_type="controller_interface::ControllerInterface">
+      <description>
+        QP nominal dynamics and bounded inner-loop correction, with existing OMY compensation.
+      </description>
+    </class>
+  </library>
+  <library path="cartesian_impedance_controller">
+    <class name="open_manipulator_impedance_controller/CartesianImpedanceController"
+           type="omy_task::CartesianImpedanceController"
+           base_class_type="controller_interface::ControllerInterface">
+      <description>
+        Jacobian-transpose task-space impedance with OMY gravity and friction compensation.
+      </description>
+    </class>
+  </library>
+  <library path="cartesian_contact_controller">
+    <class name="open_manipulator_impedance_controller/CartesianContactController"
+           type="omy_cartesian::CartesianContactController"
+           base_class_type="controller_interface::ControllerInterface">
+      <description>
+        Cartesian nominal-body QP plus high-gain correction, mapped through J transpose.
+      </description>
+    </class>
+  </library>
+</class_libraries>

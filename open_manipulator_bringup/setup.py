@@ -18,6 +18,8 @@ setup(
             glob('config/open_manipulator_x/*')),
         (os.path.join('share', package_name, 'config/omy_3m'), glob('config/omy_3m/*')),
         (os.path.join('share', package_name, 'config/omy_f3m'), glob('config/omy_f3m/*')),
+        (os.path.join('share', package_name, 'config/omy_f3m_impedance'),
+            glob('config/omy_f3m_impedance/*.yaml')),
         (os.path.join('share', package_name, 'config/omy_f3m_follower_ai'),
             glob('config/omy_f3m_follower_ai/*')),
         (os.path.join('share', package_name, 'config/omy_f3m_leader_ai'),
@@ -47,6 +49,10 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
+            'omy_position_start = open_manipulator_bringup.omy_position_start:main',
+            'l100_cartesian_leader = open_manipulator_bringup.l100_cartesian_leader:main',
+            'l100_gripper_bridge = open_manipulator_bringup.l100_gripper_bridge:main',
+            'l100_impedance_leader = open_manipulator_bringup.l100_impedance_leader:main',
             'joint_trajectory_executor = open_manipulator_bringup.joint_trajectory_executor:main',
             'om_create_udev_rules = open_manipulator_bringup.om_create_udev_rules:main',
         ],

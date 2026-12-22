@@ -1,4 +1,0 @@
-# Freedrive and calibration validation, J1 ... J6. Impedance and contact use 1.0.
-friction_compensation_controller:
-  ros__parameters:
-    compensation_ratios: [0.80, 0.80, 0.80, 0.95, 0.95, 0.95]
